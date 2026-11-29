@@ -1,122 +1,114 @@
-# BookNest - Bookstore Order and Billing System
+<div align="center">
 
-BookNest is a modular Python 3 console application designed for campus bookstore counter computers. It provides separated workflows for **Staff** (inventory management) and **Customers** (browsing, shopping cart, and order checkout with a 10% bulk discount for 5 or more books), backed by a persistent CSV storage engine.
+# 📚 BookNest
+### Modular Console Book Ordering, Bulk-Discount & Inventory System
+
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![Dependencies](https://img.shields.io/badge/Dependencies-Standard_Library_Only-16A34A?style=for-the-badge)](#quickstart)
+[![Architecture](https://img.shields.io/badge/Architecture-Modular_OOP-0F4761?style=for-the-badge)](#architecture)
+[![Unit Tests](https://img.shields.io/badge/Unit_Tests-10%2F10_Passing-15803D?style=for-the-badge)](#testing)
+
+*A fast, crash-proof Python CLI application for bookstore counter operations — combining role-based inventory management, real-time CSV persistence, and automated 10% bulk discounting.*
+
+</div>
 
 ---
 
-## Architecture & Project Structure
+## ✨ Key Features
 
-The project follows clean Object-Oriented Programming (OOP) and Single Responsibility principles, maintaining one class per file:
+| Module | Capabilities |
+| :--- | :--- |
+| **🔐 Staff Administration** | Single-attempt password gate (`admin123`), live stock inspection (`Out of stock` indicator at `0`), unique book registration, and instant price/stock updates. |
+| **🛒 Customer Shopping Cart** | Case-insensitive partial title/author search, duplicate-item quantity merging, item removal, and stock overflow protection via `CopiesUnavailableError`. |
+| **💸 Smart Bulk Discounting** | Automatically applies a **10% bulk discount** whenever total cart quantity reaches **5 or more items**, with 2-decimal currency rounding. |
+| **💾 Zero-Loss CSV Persistence** | Loads catalogue state from `books.csv` on startup (with graceful missing-file recovery) and writes every stock or catalogue update immediately to disk. |
+| **🛡️ Crash-Proof Input Layer** | Dedicated validation helpers (`prompt_str`, `prompt_int`, `prompt_float`, `prompt_yes_no`) eliminate `ValueError` crashes on invalid counter keystrokes. |
+
+---
+
+## 🏗️ Architecture
+
+BookNest isolates domain entities, custom exceptions, CSV storage, and console presentation into clean single-responsibility modules:
+
+```mermaid
+flowchart TD
+    Main["app/main.py<br/>Entry Point & Main Loop"] --> UI["app/ui.py<br/>Console Menus & Input Helpers"]
+    UI --> Store["app/bookstore.py<br/>BookStore Catalogue & Search"]
+    UI --> Cart["app/models/cart.py<br/>Cart & 10% Bulk Discount Engine"]
+    Store <--> CSV[("books.csv<br/>Persistent Storage")]
+    Store --> Book["app/models/book.py<br/>Book Entity & Stock Deduction"]
+    Cart --> Book
+    Cart -.->|raises| Err["app/exceptions/copies_unavailable_error.py<br/>CopiesUnavailableError"]
+```
+
+### Project Structure
 
 ```text
-booknest-bookstore-order-and-billing-system-fastapi/
-│
+booknest-book-ordering-and-billing-system/
 ├── app/
 │   ├── exceptions/
-│   │   ├── __init__.py
-│   │   └── copies_unavailable_error.py  # Custom CopiesUnavailableError exception
+│   │   └── copies_unavailable_error.py   # Custom exception when requested qty > stock
 │   ├── models/
-│   │   ├── __init__.py
-│   │   ├── book.py                      # Book entity (attributes, validation, reduce_stock)
-│   │   └── cart.py                      # Cart entity (item aggregation, totals, 10% discount)
-│   ├── bookstore.py                     # Bookstore catalogue & CSV persistence manager
-│   ├── ui.py                            # Reusable input helpers, CLI menus & screen flows
-│   └── main.py                          # Application entry point
-│
+│   │   ├── book.py                       # Book model (code, title, category, price, stock)
+│   │   └── cart.py                       # Cart aggregation, 10% bulk discount & totals()
+│   ├── bookstore.py                      # In-memory catalogue, search & CSV persistence
+│   ├── ui.py                             # Defensive input prompts, Staff/Customer flows & bill printer
+│   └── main.py                           # Application lifecycle & graceful exit handler
 ├── tests/
-│   └── test_calculations.py             # Deterministic tests (subtotal, discount, totals, rounding)
-│
-├── books.csv                            # Persistent CSV data storage for books
-└── README.md
+│   └── test_calculations.py              # 10 automated unittest cases (totals, discount, rounding, stock)
+├── books.csv                             # Persistent CSV book inventory
+├── requirements.txt                      # Standard library manifest (zero external packages)
+└── start.sh                              # Convenience launch script
 ```
 
 ---
 
-## Behind the Scenes: How It Works
+## 🖥️ Sample Checkout & Bulk Discount Receipt
 
-### 1. Console UI & Interaction Flow
+When a customer adds **5 or more books**, BookNest automatically calculates the **10% bulk discount**, deducts purchased copies from `books.csv`, and prints an itemized counter bill:
 
-The console interface operates on a stateful, non-terminating interaction loop:
-
-- **State & Session Isolation**:
-  When the application starts, `main_menu()` manages customer sessions with a fresh `Cart` object and an order counter starting at `1001`. Customers can browse, search, update carts, and complete orders across menus.
-- **Hierarchical Routing**:
-  - **Main Menu**: Routes to either Staff Flow, Customer Flow, or exits cleanly.
-  - **Staff Flow**: Protected by password authentication (`admin123`). If incorrect, the user is immediately routed back to the main menu without retries.
-  - **Customer Flow**: Exposes menu actions (View menu, Search, Add to cart, View cart, Place order, Back).
-- **Input Validation & Crash Prevention (FR11)**:
-  Instead of wrapping raw `input()` in fragmented `try...except` blocks across menus, the UI utilizes reusable input validation loops:
-  - `prompt_int(msg)`: Traps non-integer input, displays `"Please enter a whole number."`, and re-prompts until valid.
-  - `prompt_float(msg)`: Traps invalid numbers, ensures valid prices, and re-prompts on errors.
-  - `prompt_non_empty(msg)`: Prevents empty or whitespace-only submissions.
-  - `KeyboardInterrupt` / `EOFError`: Caught gracefully at the entry point to exit cleanly without dumping stack traces.
-
----
-
-### 2. Business Logic & Domain Models
-
-- **`Book` (`app/models/book.py`)**:
-  - Represents an inventory item (`code`, `name`, `category`, `price`, `stock`).
-  - Enforces domain constraints: item price must be $> 0$, stock must be $\ge 0$, and category must be valid (`Textbooks`, `Novels`, `Notebooks`, `Reference`).
-  - Implements `reduce_stock(qty)`: verifies sufficient stock is available; if not, it raises `CopiesUnavailableError`.
-- **`Cart` (`app/models/cart.py`)**:
-  - Stores items internally as `{code: [Book, quantity]}`.
-  - Adding the same item repeatedly increments the quantity of that existing line rather than duplicating lines.
-  - Adding items checks that the total requested quantity in the cart does not exceed available stock.
-  - Calculates subtotal (`sum(price * quantity)`), 10% bulk discount when total book count $\ge 5$ (`round(subtotal * 0.10, 2)`), and grand total (`round(subtotal - discount, 2)`), with rounding strictly capped at 2 decimal places.
-- **`CopiesUnavailableError` (`app/exceptions/copies_unavailable_error.py`)**:
-  - Custom domain exception raised when an order or cart request exceeds available stock.
-  - Caught in `add_to_cart_flow()` and `place_order_flow()` in `ui.py` to notify the user with a friendly warning rather than crashing.
-
----
-
-### 3. Data Persistence & File Handling Logic
-
-BookNest persists its catalogue to `books.csv` in the root project directory:
-
-```csv
-code,name,category,price,stock
-T01,Python Programming,Textbooks,450,12
-T02,Data Structures,Textbooks,520,6
-N01,The Alchemist,Novels,299,10
-N02,Wings of Fire,Novels,250,0
-B01,Ruled Notebook 200pg,Notebooks,60,40
-R01,Oxford Dictionary,Reference,650,3
+```text
+------ BookNest Bill ------
+Order No: 1001
+Ruled Notebook 200pg      4 x 60.00        240.00
+The Alchemist             1 x 299.00       299.00
+-------------------------------------------------
+Subtotal                                   539.00
+Bulk Discount (10% for 5+ books)           -53.90
+-------------------------------------------------
+Grand Total                                485.10
+-------------------------------------------------
+Thank you for shopping at BookNest!
 ```
 
-#### File Loading Flow (`load`):
-1. On startup, `Bookstore.__init__()` invokes `self.load()`.
-2. Attempts to open `books.csv` using `csv.DictReader` with UTF-8 encoding.
-3. If `books.csv` is missing, the bookstore starts with an empty dictionary `{}` without crashing, and an informative notice is printed.
-4. Each row is converted into a `Book` instance and cached in `self._books` dictionary keyed by uppercase item code for $O(1)$ lookups.
+---
 
-#### File Saving Flow (`save`):
-Persistence is executed **immediately after every state-changing event**:
-1. **Adding a Book**: Saved as soon as staff completes the `Add Book` form.
-2. **Updating a Book**: Saved immediately after new price or stock is set.
-3. **Placing an Order**: When customer checks out:
-   - In-memory stock is verified for all items in the cart.
-   - `book.reduce_stock(qty)` decreases the inventory count.
-   - `store.save()` rewrites the updated stock counts to `books.csv`.
-   - The formatted bill is printed, and the cart is emptied.
-- **File Safety**: Uses the Python context manager `with open(..., mode="w", newline="", encoding="utf-8") as f:` to guarantee proper file closing and descriptor flushing even if an unexpected interruption occurs.
+## 🚀 Quickstart
+
+1. **Clone the repository**
+   ```bash
+   git clone [https://github.com/Shadan-2026/BookNest-book-ordering-and-billing-system.git](https://github.com/Shadan-2026/BookNest-book-ordering-and-billing-system.git)
+   cd BookNest-book-ordering-and-billing-system
+   ```
+
+2. **Run the application** *(Python 3.10+ required — no external `pip` packages needed)*
+   ```bash
+   python -m app.main
+   ```
 
 ---
 
-## How to Run
+## 🧪 Testing
 
-From the project root directory:
+Run the automated `unittest` suite covering line totals, subtotals, 10% bulk discount thresholds, rounding precision, item removal, and stock limits:
 
 ```bash
-python -m app.main
+python -m unittest discover -s tests -t . -v
 ```
 
----
+```text
+----------------------------------------------------------------------
+Ran 10 tests in 0.003s
 
-## How to Test
-
-Deterministic calculation scenarios (line totals, cart subtotal, 10% bulk discount calculation, grand total, currency rounding, repeated item additions, item removals, and stock reductions) are verified via `pytest`:
-
-```bash
-pytest
+OK
 ```
